@@ -2300,6 +2300,14 @@ export type Database = {
         Args: { p_org_id: string; p_user_id: string }
         Returns: undefined
       }
+      remove_member: { Args: { p_user_id: string }; Returns: undefined }
+      set_member_role: {
+        Args: {
+          p_role: Database["public"]["Enums"]["app_role"]
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       set_org_secret: {
         Args: { p_key_name: string; p_key_value: string; p_org_id: string }
         Returns: undefined

@@ -92,23 +92,26 @@ export default function Team() {
     }
   };
 
+  // Trocar Papel e remover Membro rodam no servidor (set_member_role e remove_member):
+  // as políticas de user_roles e profiles não deixam a tela fazer isso direto, e o banco
+  // filtrava a linha em silêncio, sem erro. Agora o servidor confere quem chama e devolve
+  // um erro claro, e a tela só mostra sucesso quando algo mudou de verdade.
   const changeRole = async (userId: string, newRole: string) => {
     if (!orgId) return;
     if (userId === user?.id) {
       toast({ title: "Você não pode alterar seu próprio papel", variant: "destructive" });
       return;
     }
-    const { error } = await supabase
-      .from("user_roles")
-      .update({ role: newRole } as any)
-      .eq("user_id", userId)
-      .eq("org_id", orgId);
+    const { error } = await supabase.rpc("set_member_role", {
+      p_user_id: userId,
+      p_role: newRole as Database["public"]["Enums"]["app_role"],
+    });
     if (error) {
-      toast({ title: "Erro", description: error.message, variant: "destructive" });
+      toast({ title: "Não foi possível alterar o Papel", description: error.message, variant: "destructive" });
     } else {
       toast({ title: "Papel atualizado" });
-      fetchAll();
     }
+    fetchAll();
   };
 
   const removeMember = async (uid: string) => {
@@ -117,11 +120,18 @@ export default function Team() {
       toast({ title: "Você não pode remover a si mesmo", variant: "destructive" });
       return;
     }
-    await supabase.from("user_roles").delete().eq("user_id", uid).eq("org_id", orgId);
-    await supabase.from("profiles").update({ org_id: null }).eq("id", uid);
+    const { error } = await supabase.rpc("remove_member", { p_user_id: uid });
+    if (error) {
+      toast({ title: "Não foi possível remover o Membro", description: error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Membro removido" });
+    }
     fetchAll();
-    toast({ title: "Membro removido" });
   };
+
+  // Só o Proprietário mexe em outro Proprietário; o servidor confere de novo.
+  const canManage = (m: Profile & { role?: string }) =>
+    isAdmin && m.id !== user?.id && (currentUserRole === "owner" || m.role !== "owner");
 
   const cancelInvite = async (id: string) => {
     await supabase.from("invitations").delete().eq("id", id);
@@ -267,7 +277,7 @@ export default function Team() {
                       <p className="text-sm font-medium truncate">{m.name || "Sem nome"}</p>
                       <p className="text-xs text-muted-foreground truncate">{m.email} {m.title ? `· ${m.title}` : ""}</p>
                     </div>
-                    {isAdmin && m.id !== user?.id ? (
+                    {canManage(m) ? (
                       <Select value={m.role || "member"} onValueChange={(v) => changeRole(m.id, v)}>
                         <SelectTrigger className={`h-7 text-[11px] w-36 gap-1 ${roleColor(m.role || "member")}`}>
                           {roleIcon(m.role || "member")}
@@ -285,7 +295,7 @@ export default function Team() {
                         {ROLES.find((r) => r.value === m.role)?.label || "Membro"}
                       </Badge>
                     )}
-                    {isAdmin && m.id !== user?.id && (
+                    {canManage(m) && (
                       <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => removeMember(m.id)}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
